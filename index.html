@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GLB Builder</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #1a1a1a; overflow: hidden; font-family: -apple-system, sans-serif; color: #fff; }
+    canvas { display: block; }
+
+    #panel {
+      position: fixed; top: 0; right: 0; width: 300px; height: 100vh;
+      background: rgba(0,0,0,0.9); overflow-y: auto; z-index: 10;
+      padding: 16px; border-left: 1px solid #333;
+    }
+
+    #panel h2 { font-size: 15px; margin-bottom: 12px; color: #4af; }
+    #panel h3 { font-size: 13px; margin: 12px 0 8px; opacity: 0.6; text-transform: uppercase; letter-spacing: 1px; }
+
+    .model-item {
+      background: rgba(255,255,255,0.05); border: 1px solid #333;
+      border-radius: 6px; padding: 10px; margin-bottom: 8px;
+      cursor: pointer; transition: border-color 0.2s;
+    }
+    .model-item:hover { border-color: #555; }
+    .model-item.selected { border-color: #4af; background: rgba(68,170,255,0.08); }
+    .model-item .name {
+      font-size: 13px; font-weight: 600; margin-bottom: 4px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .model-item .dims { font-size: 11px; opacity: 0.5; font-family: monospace; }
+    .model-item .tag {
+      font-size: 9px; padding: 2px 6px; border-radius: 3px;
+      text-transform: uppercase; font-weight: 700; margin-right: 6px;
+    }
+    .tag-glb { background: rgba(68,170,255,0.2); color: #4af; }
+    .tag-img { background: rgba(238,128,0,0.2); color: #e80; }
+
+    .delete-btn {
+      background: none; border: none; color: #f55; cursor: pointer;
+      font-size: 14px; padding: 2px 6px; border-radius: 4px;
+    }
+    .delete-btn:hover { background: rgba(255,0,0,0.15); }
+
+    .section { margin-bottom: 16px; }
+    .slider-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .slider-row label { width: 24px; font-size: 12px; font-weight: 600; opacity: 0.7; }
+    .slider-row input[type="range"] { flex: 1; accent-color: #4af; }
+    .slider-row .val { width: 50px; text-align: right; font-size: 11px; font-family: monospace; opacity: 0.7; }
+
+    .btn {
+      width: 100%; padding: 10px; margin-top: 6px; border: none;
+      border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn-secondary { background: rgba(255,255,255,0.1); color: #fff; }
+    .btn-secondary:hover { background: rgba(255,255,255,0.18); }
+    .btn-export { background: #4a4; color: #fff; margin-top: 12px; }
+    .btn-export:hover { background: #5b5; }
+
+    .drop-zone {
+      border: 2px dashed #444; border-radius: 8px; padding: 16px;
+      text-align: center; font-size: 13px; opacity: 0.6;
+      transition: border-color 0.2s, opacity 0.2s; margin-bottom: 10px; cursor: pointer;
+    }
+    .drop-zone.dragover { border-color: #4af; opacity: 1; }
+    .drop-zone input { display: none; }
+    .drop-zone.img-zone { border-color: #553; }
+    .drop-zone.img-zone.dragover { border-color: #e80; }
+
+    #edit-panel { display: none; }
+    #edit-panel.active { display: block; }
+
+    #info { position: fixed; bottom: 12px; left: 12px; font-size: 11px; opacity: 0.4; z-index: 5; }
+  </style>
+</head>
+<body>
+
+  <div id="panel">
+    <h2>GLB Builder</h2>
+
+    <div class="drop-zone" id="glb-drop">
+      Drop GLB here or <u>click</u>
+      <input type="file" id="glb-input" accept=".glb,.gltf" multiple>
+    </div>
+
+    <div class="drop-zone img-zone" id="img-drop">
+      Drop PNG / JPG or <u>click</u>
+      <input type="file" id="img-input" accept="image/*" multiple>
+    </div>
+
+    <h3>Scene Objects</h3>
+    <div id="model-list"></div>
+
+    <div id="edit-panel">
+      <h3>Edit: <span id="edit-name"></span></h3>
+
+      <div class="section">
+        <strong style="font-size:12px; opacity:0.5;">SCALE</strong>
+        <div class="slider-row"><label>All</label><input type="range" id="s-all" min="0.01" max="5" step="0.01" value="1"><span class="val" id="v-all">1.00</span></div>
+        <div class="slider-row"><label>X</label><input type="range" id="s-x" min="0.01" max="5" step="0.01" value="1"><span class="val" id="v-x">1.00</span></div>
+        <div class="slider-row"><label>Y</label><input type="range" id="s-y" min="0.01" max="5" step="0.01" value="1"><span class="val" id="v-y">1.00</span></div>
+        <div class="slider-row"><label>Z</label><input type="range" id="s-z" min="0.01" max="5" step="0.01" value="1"><span class="val" id="v-z">1.00</span></div>
+      </div>
+
+      <div class="section">
+        <strong style="font-size:12px; opacity:0.5;">POSITION</strong>
+        <div class="slider-row"><label>X</label><input type="range" id="p-x" min="-10" max="10" step="0.01" value="0"><span class="val" id="vp-x">0.00</span></div>
+        <div class="slider-row"><label>Y</label><input type="range" id="p-y" min="-10" max="10" step="0.01" value="0"><span class="val" id="vp-y">0.00</span></div>
+        <div class="slider-row"><label>Z</label><input type="range" id="p-z" min="-10" max="10" step="0.01" value="0"><span class="val" id="vp-z">0.00</span></div>
+      </div>
+
+      <div class="section">
+        <strong style="font-size:12px; opacity:0.5;">ROTATION (deg)</strong>
+        <div class="slider-row"><label>X</label><input type="range" id="r-x" min="-180" max="180" step="1" value="0"><span class="val" id="vr-x">0</span></div>
+        <div class="slider-row"><label>Y</label><input type="range" id="r-y" min="-180" max="180" step="1" value="0"><span class="val" id="vr-y">0</span></div>
+        <div class="slider-row"><label>Z</label><input type="range" id="r-z" min="-180" max="180" step="1" value="0"><span class="val" id="vr-z">0</span></div>
+      </div>
+
+      <button class="btn btn-secondary" id="btn-reset">Reset Transform</button>
+    </div>
+
+    <button class="btn btn-export" id="btn-export">Export Combined GLB</button>
+  </div>
+
+  <div id="info">Drag to orbit · Scroll to zoom · Middle-click to pan</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+    // ============ SCENE ============
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth - 300, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    document.body.prepend(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a1a1a);
+
+    const camera = new THREE.PerspectiveCamera(45, (innerWidth - 300) / innerHeight, 0.01, 200);
+    camera.position.set(0, 2, 6);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const d1 = new THREE.DirectionalLight(0xffffff, 1.5); d1.position.set(3, 5, 4); scene.add(d1);
+    const d2 = new THREE.DirectionalLight(0xffffff, 0.5); d2.position.set(-3, 2, -2); scene.add(d2);
+    scene.add(new THREE.GridHelper(20, 40, 0x333333, 0x222222));
+
+    // ============ MODEL MANAGEMENT ============
+    const models = [];
+    let selected = null;
+    const masterGroup = new THREE.Group();
+    scene.add(masterGroup);
+
+    const gltfLoader = new GLTFLoader();
+
+    function addEntry(name, wrapper, type) {
+      const entry = {
+        name, wrapper, type,
+        uniform: 1,
+        axis: { x: 1, y: 1, z: 1 },
+        pos: { x: 0, y: 0, z: 0 },
+        rot: { x: 0, y: 0, z: 0 },
+      };
+      masterGroup.add(wrapper);
+      models.push(entry);
+      selectModel(models.length - 1);
+      renderModelList();
+      fitCamera();
+    }
+
+    function addGLB(name, gltfScene) {
+      const box = new THREE.Box3().setFromObject(gltfScene);
+      const center = box.getCenter(new THREE.Vector3());
+      gltfScene.position.sub(center);
+      const wrapper = new THREE.Group();
+      wrapper.add(gltfScene);
+      addEntry(name, wrapper, 'glb');
+    }
+
+    function addImage(name, img) {
+      const aspect = img.width / img.height;
+      const h = 2; // default 2 units tall
+      const w = h * aspect;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.flipY = false;
+
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        side: THREE.DoubleSide,
+        alphaTest: 0.01,
+      });
+
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      const wrapper = new THREE.Group();
+      wrapper.add(plane);
+      addEntry(name, wrapper, 'img');
+    }
+
+    function removeModel(idx) {
+      masterGroup.remove(models[idx].wrapper);
+      models.splice(idx, 1);
+      if (selected && !models.includes(selected)) {
+        selected = models[0] || null;
+        if (selected) selectModel(0);
+        else document.getElementById('edit-panel').classList.remove('active');
+      }
+      renderModelList();
+    }
+
+    function selectModel(idx) {
+      selected = models[idx];
+      document.getElementById('edit-panel').classList.add('active');
+      document.getElementById('edit-name').textContent = selected.name;
+      syncSliders();
+      renderModelList();
+    }
+
+    function applyTransform(e) {
+      if (!e) return;
+      e.wrapper.scale.set(e.uniform * e.axis.x, e.uniform * e.axis.y, e.uniform * e.axis.z);
+      e.wrapper.position.set(e.pos.x, e.pos.y, e.pos.z);
+      e.wrapper.rotation.set(e.rot.x * Math.PI / 180, e.rot.y * Math.PI / 180, e.rot.z * Math.PI / 180);
+    }
+
+    function fitCamera() {
+      const box = new THREE.Box3().setFromObject(masterGroup);
+      if (box.isEmpty()) return;
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z);
+      camera.position.set(center.x, center.y + maxDim * 0.3, center.z + maxDim * 2.5);
+      controls.target.copy(center);
+    }
+
+    // ============ UI — MODEL LIST ============
+    function renderModelList() {
+      const list = document.getElementById('model-list');
+      list.innerHTML = '';
+      models.forEach((m, i) => {
+        const box = new THREE.Box3().setFromObject(m.wrapper);
+        const sz = box.getSize(new THREE.Vector3());
+        const div = document.createElement('div');
+        div.className = 'model-item' + (m === selected ? ' selected' : '');
+        const tagClass = m.type === 'glb' ? 'tag-glb' : 'tag-img';
+        const tagLabel = m.type === 'glb' ? 'GLB' : 'IMG';
+        div.innerHTML = `
+          <div class="name">
+            <span><span class="tag ${tagClass}">${tagLabel}</span>${m.name}</span>
+            <button class="delete-btn" data-idx="${i}">&times;</button>
+          </div>
+          <div class="dims">${sz.x.toFixed(2)} × ${sz.y.toFixed(2)} × ${sz.z.toFixed(2)}</div>
+        `;
+        div.addEventListener('click', (e) => {
+          if (e.target.classList.contains('delete-btn')) { removeModel(parseInt(e.target.dataset.idx)); return; }
+          selectModel(i);
+        });
+        list.appendChild(div);
+      });
+    }
+
+    // ============ SLIDERS ============
+    function syncSliders() {
+      if (!selected) return;
+      document.getElementById('s-all').value = selected.uniform;
+      document.getElementById('v-all').textContent = selected.uniform.toFixed(2);
+      ['x','y','z'].forEach(a => {
+        document.getElementById(`s-${a}`).value = selected.axis[a];
+        document.getElementById(`v-${a}`).textContent = selected.axis[a].toFixed(2);
+        document.getElementById(`p-${a}`).value = selected.pos[a];
+        document.getElementById(`vp-${a}`).textContent = selected.pos[a].toFixed(2);
+        document.getElementById(`r-${a}`).value = selected.rot[a];
+        document.getElementById(`vr-${a}`).textContent = Math.round(selected.rot[a]);
+      });
+    }
+
+    document.getElementById('s-all').addEventListener('input', (e) => {
+      if (!selected) return;
+      selected.uniform = parseFloat(e.target.value);
+      document.getElementById('v-all').textContent = selected.uniform.toFixed(2);
+      applyTransform(selected); renderModelList();
+    });
+
+    ['x','y','z'].forEach(a => {
+      document.getElementById(`s-${a}`).addEventListener('input', (e) => {
+        if (!selected) return;
+        selected.axis[a] = parseFloat(e.target.value);
+        document.getElementById(`v-${a}`).textContent = selected.axis[a].toFixed(2);
+        applyTransform(selected); renderModelList();
+      });
+      document.getElementById(`p-${a}`).addEventListener('input', (e) => {
+        if (!selected) return;
+        selected.pos[a] = parseFloat(e.target.value);
+        document.getElementById(`vp-${a}`).textContent = selected.pos[a].toFixed(2);
+        applyTransform(selected);
+      });
+      document.getElementById(`r-${a}`).addEventListener('input', (e) => {
+        if (!selected) return;
+        selected.rot[a] = parseFloat(e.target.value);
+        document.getElementById(`vr-${a}`).textContent = Math.round(selected.rot[a]);
+        applyTransform(selected);
+      });
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      if (!selected) return;
+      selected.uniform = 1;
+      selected.axis = { x: 1, y: 1, z: 1 };
+      selected.pos = { x: 0, y: 0, z: 0 };
+      selected.rot = { x: 0, y: 0, z: 0 };
+      applyTransform(selected); syncSliders(); renderModelList();
+    });
+
+    // ============ FILE LOADING — GLB ============
+    const glbDrop = document.getElementById('glb-drop');
+    const glbInput = document.getElementById('glb-input');
+
+    glbDrop.addEventListener('click', () => glbInput.click());
+    glbInput.addEventListener('change', (e) => { Array.from(e.target.files).forEach(loadGlb); e.target.value = ''; });
+    glbDrop.addEventListener('dragover', (e) => { e.preventDefault(); glbDrop.classList.add('dragover'); });
+    glbDrop.addEventListener('dragleave', () => glbDrop.classList.remove('dragover'));
+    glbDrop.addEventListener('drop', (e) => {
+      e.preventDefault(); glbDrop.classList.remove('dragover');
+      Array.from(e.dataTransfer.files).filter(f => /\.gl(b|tf)$/i.test(f.name)).forEach(loadGlb);
+    });
+
+    function loadGlb(file) {
+      const url = URL.createObjectURL(file);
+      const name = file.name.replace(/\.gl(b|tf)$/i, '');
+      gltfLoader.load(url, (gltf) => { addGLB(name, gltf.scene); URL.revokeObjectURL(url); },
+        null, (err) => { console.error(err); alert(`Failed: ${file.name}`); URL.revokeObjectURL(url); });
+    }
+
+    // ============ FILE LOADING — IMAGES ============
+    const imgDrop = document.getElementById('img-drop');
+    const imgInput = document.getElementById('img-input');
+
+    imgDrop.addEventListener('click', () => imgInput.click());
+    imgInput.addEventListener('change', (e) => { Array.from(e.target.files).forEach(loadImage); e.target.value = ''; });
+    imgDrop.addEventListener('dragover', (e) => { e.preventDefault(); imgDrop.classList.add('dragover'); });
+    imgDrop.addEventListener('dragleave', () => imgDrop.classList.remove('dragover'));
+    imgDrop.addEventListener('drop', (e) => {
+      e.preventDefault(); imgDrop.classList.remove('dragover');
+      Array.from(e.dataTransfer.files).filter(f => /\.(png|jpe?g|webp|gif|svg)$/i.test(f.name)).forEach(loadImage);
+    });
+
+    function loadImage(file) {
+      const url = URL.createObjectURL(file);
+      const name = file.name.replace(/\.[^.]+$/, '');
+      const img = new Image();
+      img.onload = () => { addImage(name, img); URL.revokeObjectURL(url); };
+      img.onerror = () => { alert(`Failed: ${file.name}`); URL.revokeObjectURL(url); };
+      img.src = url;
+    }
+
+    // Auto-load model.glb if present
+    fetch('model.glb', { method: 'HEAD' }).then(r => {
+      if (r.ok) gltfLoader.load('model.glb', (gltf) => addGLB('left side cabinet', gltf.scene));
+    }).catch(() => {});
+
+    // ============ EXPORT ============
+    document.getElementById('btn-export').addEventListener('click', () => {
+      if (models.length === 0) { alert('No objects in scene'); return; }
+      const exporter = new GLTFExporter();
+      exporter.parse(masterGroup, (result) => {
+        const blob = new Blob([result], { type: 'application/octet-stream' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'cabinet-combined.glb';
+        a.click();
+        URL.revokeObjectURL(url);
+      }, (err) => { console.error(err); alert('Export failed'); }, { binary: true });
+    });
+
+    // ============ RESIZE ============
+    window.addEventListener('resize', () => {
+      const w = innerWidth - 300;
+      camera.aspect = w / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, innerHeight);
+    });
+
+    // ============ ANIMATE ============
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
